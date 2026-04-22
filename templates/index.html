@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hệ Thống Phân Loại 4 Rãnh</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { background-color: #f8f9fa; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .card { border-radius: 12px; border: none; box-shadow: 0 4px 6px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        .bg-red-bean { background-color: #dc3545; color: white; }
+        .bg-black-bean { background-color: #212529; color: white; }
+        .header-title { color: #0d6efd; font-weight: bold; text-transform: uppercase; }
+        .status-dot { height: 12px; width: 12px; background-color: #198754; border-radius: 50%; display: inline-block; margin-right: 5px; }
+        .dot-red { background-color: #dc3545; }
+    </style>
+</head>
+<body>
+
+<div class="container py-4">
+    <div class="row mb-4 text-center">
+        <div class="col">
+            <h2 class="header-title">HỆ THỐNG PHÂN LOẠI HẠT RƠI TỰ DO (4 RÃNH)</h2>
+            <p class="text-muted fw-bold">Kiến trúc: Web Dashboard ⟷ PC Trung tâm (Python) ⟷ ESP32 (Bluetooth BLE)</p>
+        </div>
+    </div>
+
+    <div class="row mb-3">
+        <div class="col-md-7">
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <div class="card p-3 border-start border-primary border-4 h-100">
+                        <small class="text-muted">Trạng thái Máy (E-Stop)</small>
+                        <h5 id="machine_status" class="mb-0 text-success"><span class="status-dot"></span>Đang chạy</h5>
+                    </div>
+                </div>
+                <div class="col-md-6 mb-3">
+                    <div class="card p-3 border-start border-success border-4 h-100">
+                        <small class="text-muted">Kết nối ESP32 (BLE)</small>
+                        <h5 id="esp_status" class="mb-0 text-success"><span class="status-dot"></span>Đang chờ...</h5>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card p-3 border-start border-warning border-4 h-100">
+                        <small class="text-muted">Động cơ Rung phễu (N20)</small>
+                        <h5 class="mb-0">PWM: <span id="n20_pwm_display" class="text-warning fw-bold">0</span>/255</h5>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card p-3 border-start border-info border-4 h-100">
+                        <small class="text-muted">Camera Giám sát</small>
+                        <h5 id="cam_status" class="mb-0">...</h5>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-5">
+            <div class="card p-3 h-100 bg-light border">
+                <h5 class="mb-3 text-center">BẢNG ĐIỀU KHIỂN</h5>
+                
+                <label for="vibrationRange" class="form-label">Tốc độ cấp hạt (Rung phễu N20)</label>
+                <input type="range" class="form-range" id="vibrationRange" min="0" max="255" value="150" onchange="sendControl('set_vibration', this.value)">
+                
+                <div class="d-grid gap-2 mt-3">
+                    <button class="btn btn-outline-primary" onclick="sendControl('snapshot')">📸 Chụp ảnh Camera (Snapshot)</button>
+                    
+                    <div class="btn-group mt-2">
+                        <button class="btn btn-danger fw-bold py-2" onclick="sendControl('estop')">⚠️ DỪNG KHẨN CẤP</button>
+                        <button class="btn btn-success fw-bold py-2" onclick="sendControl('resume')">▶ KHÔI PHỤC</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-md-4">
+            <div class="card bg-red-bean p-4 text-center">
+                <h4>ĐẬU ĐỎ</h4>
+                <h1 class="display-4 fw-bold" id="red_count">0</h1>
+                <span>hạt đã phân loại</span>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card bg-black-bean p-4 text-center">
+                <h4>ĐẬU ĐEN</h4>
+                <h1 class="display-4 fw-bold" id="black_count">0</h1>
+                <span>hạt đã phân loại</span>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card bg-white p-4 text-center border">
+                <h4 class="text-dark">VẬN TỐC RƠI (ƯỚC LƯỢNG)</h4>
+                <h1 class="display-4 fw-bold text-primary"><span id="fall_speed">0</span></h1>
+                <span class="text-muted">cm/s</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-12">
+            <div class="card p-4">
+                <h5 class="mb-3">Biểu đồ Sản Lượng (4 Rãnh)</h5>
+                <canvas id="productionChart" height="80"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Cài đặt Biểu đồ
+    const ctx = document.getElementById('productionChart').getContext('2d');
+    const chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: [], datasets: [
+                { label: 'Đậu Đỏ', borderColor: '#dc3545', backgroundColor: 'rgba(220, 53, 69, 0.2)', data: [], fill: true, tension: 0.4 },
+                { label: 'Đậu Đen', borderColor: '#212529', backgroundColor: 'rgba(33, 37, 41, 0.2)', data: [], fill: true, tension: 0.4 }
+            ]
+        },
+        options: { animation: false, scales: { x: { display: false } } }
+    });
+
+    // Hàm gọi API lấy dữ liệu
+    function fetchLatestData() {
+        fetch('/api/data')
+            .then(res => res.json())
+            .then(data => {
+                // Đổi màu nút trạng thái nếu bị E-Stop
+                const statusEl = document.getElementById('machine_status');
+                if(data.is_running) {
+                    statusEl.innerHTML = `<span class="status-dot"></span>Hệ thống đang chạy`;
+                    statusEl.className = "mb-0 text-success";
+                } else {
+                    statusEl.innerHTML = `<span class="status-dot dot-red"></span>ĐÃ DỪNG KHẨN CẤP`;
+                    statusEl.className = "mb-0 text-danger fw-bold";
+                }
+
+                document.getElementById('esp_status').innerHTML = `<span class="status-dot"></span>${data.esp_status}`;
+                document.getElementById('cam_status').innerText = data.cam_status;
+                document.getElementById('n20_pwm_display').innerText = data.n20_pwm;
+                document.getElementById('red_count').innerText = data.total_red;
+                document.getElementById('black_count').innerText = data.total_black;
+                document.getElementById('fall_speed').innerText = data.fall_speed;
+
+                // Đồng bộ thanh trượt với backend nếu khôi phục
+                document.getElementById('vibrationRange').value = data.n20_pwm;
+
+                // Biểu đồ
+                chart.data.labels.push(new Date().toLocaleTimeString());
+                chart.data.datasets[0].data.push(data.total_red);
+                chart.data.datasets[1].data.push(data.total_black);
+                if (chart.data.labels.length > 20) {
+                    chart.data.labels.shift();
+                    chart.data.datasets[0].data.shift(); chart.data.datasets[1].data.shift();
+                }
+                chart.update();
+            });
+    }
+
+    // Hàm gửi lệnh (E-Stop, Chỉnh tốc độ...) lên Server
+    function sendControl(action, value = null) {
+        fetch('/api/control', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: action, value: value })
+        }).then(res => console.log("Đã gửi lệnh:", action));
+    }
+
+    setInterval(fetchLatestData, 1000);
+</script>
+</body>
+</html>
